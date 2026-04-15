@@ -8,23 +8,40 @@ export const MODES = {
     icon: 'triangle',
   },
   circle: {
-    id: 'circle', 
+    id: 'circle',
     name: 'Circle',
     icon: 'circle',
+  },
+  algorithm: {
+    id: 'algorithm',
+    name: 'Algorithm',
+    icon: 'algorithm',
   },
 };
 
 export const MODE_LIST = Object.values(MODES);
 export const DEFAULT_MODE = 'triangle';
 
+export const ALGOS = {
+  noise:       { id: 'noise',       name: 'Perlin Noise' },
+  wave:        { id: 'wave',        name: 'Wave' },
+  mandelbrot:  { id: 'mandelbrot',  name: 'Mandelbrot' },
+  spiral:      { id: 'spiral',      name: 'Spiral' },
+};
+export const ALGO_LIST = Object.values(ALGOS);
+
 // Generate pattern data based on mode
-export function generatePatternForMode(mode, complexity, seedFn, randomFn, floorFn) {
+// opts = { algo, gridRows, gridCols, field } — only used for algorithm mode
+export function generatePatternForMode(mode, complexity, seedFn, randomFn, floorFn, opts = {}) {
   const gridRes = complexity + 1;
-  
+
+  if (mode === 'algorithm') {
+    return generateAlgorithmPattern(opts.algo || 'noise', opts.gridRows || 10, opts.gridCols || 10, gridRes, opts.field, randomFn, floorFn);
+  }
   if (mode === 'circle') {
     return generateCirclePattern(gridRes, randomFn, floorFn);
   }
-  
+
   // Default: triangle mode
   return generateTrianglePattern(gridRes, randomFn, floorFn);
 }
@@ -90,9 +107,35 @@ function generateCirclePattern(gridRes, randomFn, floorFn) {
   return { gridRes, cells, mode: 'circle' };
 }
 
+// Algorithm pattern: pre-compute per-cell geometry (from field) + colors (random)
+function generateAlgorithmPattern(algo, gridRows, gridCols, gridRes, field, randomFn, floorFn) {
+  const cells = [];
+  const subCellCount = (gridRes - 1) * (gridRes - 1);
+
+  for (let row = 0; row < gridRows; row++) {
+    for (let col = 0; col < gridCols; col++) {
+      const fieldVal = field ? field[row * gridCols + col] : 0.5;
+      const diagDirection = fieldVal > 0.5;
+
+      // Color indices are still random (from seed), shapes driven by field
+      const colorIndices = [];
+      for (let i = 0; i < subCellCount * 2; i++) {
+        colorIndices.push(floorFn(randomFn() * 8));
+      }
+
+      cells.push({ diagDirection, colors: colorIndices });
+    }
+  }
+
+  return { mode: 'algorithm', algo, gridRows, gridCols, gridRes, cells };
+}
+
 // Draw a single cell based on mode
-export function drawCellForMode(pattern, size, colors, p5) {
-  if (pattern.mode === 'circle') {
+// row/col only needed for algorithm mode (to look up per-cell data)
+export function drawCellForMode(pattern, size, colors, p5, row = 0, col = 0) {
+  if (pattern.mode === 'algorithm') {
+    drawAlgorithmCell(pattern, size, colors, p5, row, col);
+  } else if (pattern.mode === 'circle') {
     drawCircleCell(pattern, size, colors, p5);
   } else {
     drawTriangleCell(pattern, size, colors, p5);
@@ -159,5 +202,39 @@ function drawCircleCell(pattern, size, colors, p5) {
     // Draw quarter circle arc (pie slice)
     p5.fill(colors[cell.arcColorIndex % colors.length]);
     p5.arc(cx, cy, w * 2, h * 2, startAngle, endAngle, p5.PIE);
+  }
+}
+
+// Draw algorithm cell: field value drove diagonal direction, colors are random
+function drawAlgorithmCell(pattern, size, colors, p5, row, col) {
+  const ci = row * pattern.gridCols + col;
+  const { diagDirection, colors: colorIndices } = pattern.cells[ci];
+  const { gridRes } = pattern;
+
+  p5.noStroke();
+  let idx = 0;
+
+  for (let r = 0; r < gridRes - 1; r++) {
+    for (let c = 0; c < gridRes - 1; c++) {
+      const x0 = (c / (gridRes - 1)) * size;
+      const y0 = (r / (gridRes - 1)) * size;
+      const x1 = ((c + 1) / (gridRes - 1)) * size;
+      const y1 = ((r + 1) / (gridRes - 1)) * size;
+
+      const col1 = colors[colorIndices[idx++] % colors.length];
+      const col2 = colors[colorIndices[idx++] % colors.length];
+
+      if (diagDirection) {
+        p5.fill(col1);
+        p5.beginShape(); p5.vertex(x0, y0); p5.vertex(x1, y0); p5.vertex(x1, y1); p5.endShape(p5.CLOSE);
+        p5.fill(col2);
+        p5.beginShape(); p5.vertex(x0, y0); p5.vertex(x1, y1); p5.vertex(x0, y1); p5.endShape(p5.CLOSE);
+      } else {
+        p5.fill(col1);
+        p5.beginShape(); p5.vertex(x0, y0); p5.vertex(x1, y0); p5.vertex(x0, y1); p5.endShape(p5.CLOSE);
+        p5.fill(col2);
+        p5.beginShape(); p5.vertex(x1, y0); p5.vertex(x1, y1); p5.vertex(x0, y1); p5.endShape(p5.CLOSE);
+      }
+    }
   }
 }

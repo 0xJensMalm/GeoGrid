@@ -9,6 +9,7 @@ import {
   syncHashToUrl,
   loadFavorites,
   getThemeColors,
+  seedTokenToRandomValue,
 } from './state.js';
 
 import { 
@@ -101,7 +102,7 @@ window.draw = function() {
     for (let col = 0; col < state.gridCols; col++) {
       push();
       translate(offsetX + col * cellSize, offsetY + row * cellSize);
-      drawCell(cellSize, colors);
+      drawCell(cellSize, colors, row, col);
       pop();
     }
   }
@@ -122,22 +123,81 @@ function handleStateChange() {
 
 // Pattern generation
 function generatePattern() {
-  randomSeed(state.seed);
-  
-  // Generate pattern using the mode-specific function
+  const seedVal = seedTokenToRandomValue(state.seed);
+  randomSeed(seedVal);
+
+  // For algorithm mode: compute the scalar field (uses p5 globals noiseSeed/noise)
+  let field = null;
+  if (state.mode === 'algorithm') {
+    field = computeAlgorithmField(state.algo, state.gridRows, state.gridCols, state.complexity, seedVal);
+  }
+
   state.pattern = generatePatternForMode(
     state.mode,
     state.complexity,
-    () => randomSeed(state.seed), // seedFn (not used, already seeded above)
-    () => random(),               // randomFn
-    (n) => floor(n)               // floorFn
+    () => randomSeed(seedVal),
+    () => random(),
+    (n) => floor(n),
+    { algo: state.algo, gridRows: state.gridRows, gridCols: state.gridCols, field }
   );
-  
+
   updateHashDisplay();
 }
 
-function drawCell(size, colors) {
-  // Create a p5 instance-like object with the global functions
+// Compute a scalar field [0,1] per grid cell — drives geometry in algorithm mode
+function computeAlgorithmField(algo, gridRows, gridCols, complexity, seedVal) {
+  const field = new Float32Array(gridRows * gridCols);
+  const scale = 1 + (complexity - 1) * 0.6;
+
+  if (algo === 'noise') {
+    noiseSeed(seedVal);
+    for (let r = 0; r < gridRows; r++) {
+      for (let c = 0; c < gridCols; c++) {
+        field[r * gridCols + c] = noise(c * scale / gridCols * 3, r * scale / gridRows * 3);
+      }
+    }
+  } else if (algo === 'wave') {
+    const freq = complexity + 1;
+    for (let r = 0; r < gridRows; r++) {
+      for (let c = 0; c < gridCols; c++) {
+        const v = Math.sin(c / gridCols * freq * Math.PI * 2) *
+                  Math.cos(r / gridRows * freq * Math.PI * 2);
+        field[r * gridCols + c] = (v + 1) / 2;
+      }
+    }
+  } else if (algo === 'mandelbrot') {
+    const maxIter = 20 + complexity * 15;
+    for (let r = 0; r < gridRows; r++) {
+      for (let c = 0; c < gridCols; c++) {
+        const cx = (c / gridCols) * 3.5 - 2.5;
+        const cy = (r / gridRows) * 2.5 - 1.25;
+        let zx = 0, zy = 0, iter = 0;
+        while (zx * zx + zy * zy < 4 && iter < maxIter) {
+          const tmp = zx * zx - zy * zy + cx;
+          zy = 2 * zx * zy + cy;
+          zx = tmp;
+          iter++;
+        }
+        field[r * gridCols + c] = iter / maxIter;
+      }
+    }
+  } else if (algo === 'spiral') {
+    const turns = complexity + 1;
+    for (let r = 0; r < gridRows; r++) {
+      for (let c = 0; c < gridCols; c++) {
+        const dx = c / gridCols - 0.5;
+        const dy = r / gridRows - 0.5;
+        const rad = Math.sqrt(dx * dx + dy * dy) * 2;
+        const theta = Math.atan2(dy, dx);
+        field[r * gridCols + c] = (Math.sin(rad * turns * Math.PI * 2 - theta * 2) + 1) / 2;
+      }
+    }
+  }
+
+  return field;
+}
+
+function drawCell(size, colors, row = 0, col = 0) {
   const p5 = {
     noStroke,
     fill,
@@ -152,8 +212,8 @@ function drawCell(size, colors) {
     PI,
     TWO_PI,
   };
-  
-  drawCellForMode(state.pattern, size, colors, p5);
+
+  drawCellForMode(state.pattern, size, colors, p5, row, col);
 }
 
 // Canvas sizing

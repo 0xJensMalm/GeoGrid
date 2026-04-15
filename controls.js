@@ -5,6 +5,7 @@ import {
   state, 
   parseHash, 
   generateHash, 
+  createSeedToken,
   recalcGridDims, 
   syncHashToUrl,
   getBackgroundPalette,
@@ -31,6 +32,7 @@ export function initControls({ generate, redraw, resize, exportFn }) {
   setupAspectButtons();
   setupComplexitySlider();
   setupModeButtons();
+  setupAlgoSelect();
   setupGenerateButton();
   setupSaveSection();
   setupHashControls();
@@ -166,34 +168,47 @@ function setupComplexitySlider() {
 function setupModeButtons() {
   const triangleBtn = document.getElementById('modeTriangle');
   const circleBtn = document.getElementById('modeCircle');
-  
+  const algorithmBtn = document.getElementById('modeAlgorithm');
+
   function updateModeUI() {
     triangleBtn?.classList.toggle('active', state.mode === 'triangle');
     circleBtn?.classList.toggle('active', state.mode === 'circle');
+    algorithmBtn?.classList.toggle('active', state.mode === 'algorithm');
+    const algoGroup = document.getElementById('algoGroup');
+    if (algoGroup) algoGroup.style.display = state.mode === 'algorithm' ? '' : 'none';
   }
-  
-  triangleBtn?.addEventListener('click', () => {
-    if (state.mode === 'triangle') return;
-    state.mode = 'triangle';
+
+  function setMode(mode) {
+    if (state.mode === mode) return;
+    state.mode = mode;
     updateModeUI();
     onGenerate?.();
     syncHashToUrl();
     updateFavoriteButton();
     onRedraw?.();
-  });
-  
-  circleBtn?.addEventListener('click', () => {
-    if (state.mode === 'circle') return;
-    state.mode = 'circle';
-    updateModeUI();
-    onGenerate?.();
-    syncHashToUrl();
-    updateFavoriteButton();
-    onRedraw?.();
-  });
-  
+  }
+
+  triangleBtn?.addEventListener('click', () => setMode('triangle'));
+  circleBtn?.addEventListener('click', () => setMode('circle'));
+  algorithmBtn?.addEventListener('click', () => setMode('algorithm'));
+
   // Initial UI state
   updateModeUI();
+}
+
+function setupAlgoSelect() {
+  const select = document.getElementById('algoSelect');
+  if (!select) return;
+
+  select.value = state.algo;
+
+  select.addEventListener('change', (e) => {
+    state.algo = e.target.value;
+    onGenerate?.();
+    syncHashToUrl();
+    updateFavoriteButton();
+    onRedraw?.();
+  });
 }
 
 function setupGenerateButton() {
@@ -201,7 +216,7 @@ function setupGenerateButton() {
   if (!generateBtn) return;
   
   generateBtn.addEventListener('click', () => {
-    state.seed = Math.floor(Math.random() * 999999999);
+    state.seed = createSeedToken();
     onGenerate?.();
     syncHashToUrl();
     updateHashDisplay();
@@ -351,7 +366,12 @@ export function syncControlsToState() {
   // Mode buttons
   triangleBtn?.classList.toggle('active', state.mode === 'triangle');
   circleBtn?.classList.toggle('active', state.mode === 'circle');
-  
+  document.getElementById('modeAlgorithm')?.classList.toggle('active', state.mode === 'algorithm');
+  const algoGroup = document.getElementById('algoGroup');
+  if (algoGroup) algoGroup.style.display = state.mode === 'algorithm' ? '' : 'none';
+  const algoSelect = document.getElementById('algoSelect');
+  if (algoSelect) algoSelect.value = state.algo;
+
   // Aspect buttons
   squareBtn?.classList.toggle('active', state.aspectMode === 'square');
   landscapeBtn?.classList.toggle('active', state.aspectMode === 'landscape');

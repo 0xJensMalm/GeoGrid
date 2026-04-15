@@ -13,7 +13,8 @@ export const state = {
   bgColor: '#000000',
   sigColor: null, // null = auto (light on black, black on others)
   gridSize: 10,
-  mode: 'triangle', // 'triangle' or 'circle'
+  mode: 'triangle', // 'triangle', 'circle', or 'algorithm'
+  algo: 'noise',    // 'noise', 'wave', 'mandelbrot', 'spiral' — only used when mode === 'algorithm'
   
   // Derived values (computed from above)
   gridCols: 10,
@@ -26,9 +27,46 @@ export const state = {
   canvasEl: null,
 };
 
+const SEED_RANDOM_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+const SEED_RANDOM_LENGTH = 6;
+
 // Initialize state with random seed
 export function initState() {
-  state.seed = Math.floor(Math.random() * 999999999);
+  state.seed = createSeedToken();
+}
+
+export function createSeedToken() {
+  const now = new Date();
+  const dd = String(now.getDate()).padStart(2, '0');
+  const mm = String(now.getMonth() + 1).padStart(2, '0');
+  const yy = String(now.getFullYear()).slice(-2);
+
+  let randomPart = '';
+  for (let i = 0; i < SEED_RANDOM_LENGTH; i++) {
+    const idx = Math.floor(Math.random() * SEED_RANDOM_ALPHABET.length);
+    randomPart += SEED_RANDOM_ALPHABET[idx];
+  }
+
+  return `${dd}${mm}${yy}${randomPart}`;
+}
+
+// Convert seed token to a deterministic 32-bit number for p5/random generators.
+export function seedTokenToRandomValue(seedToken) {
+  const token = String(seedToken || '');
+
+  // Preserve legacy hashes where the seed was base36-encoded numeric.
+  if (/^[0-9a-z]+$/.test(token) && token === token.toLowerCase() && token.length <= 10) {
+    const legacy = parseInt(token, 36);
+    if (Number.isFinite(legacy)) return legacy;
+  }
+
+  // FNV-1a 32-bit hash for stable deterministic seed mapping.
+  let hash = 2166136261;
+  for (let i = 0; i < token.length; i++) {
+    hash ^= token.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return hash >>> 0;
 }
 
 // Recalculate grid dimensions based on aspect mode
@@ -61,10 +99,16 @@ export function generateHash() {
   const sigIdx = getSigColorIndex();
   const sigPart = sigIdx < 0 ? 'a' : sigIdx.toString(36);
   
-  // mode: 't' for triangle, 'c' for circle
-  const modePart = state.mode === 'circle' ? 'c' : 't';
-  
-  return `${state.seed.toString(36)}-${themeIndex.toString(36)}-${state.complexity.toString(36)}-${aspectIndex.toString(36)}-${bgIdx.toString(36)}-${sigPart}-${modePart}`;
+  // mode: 't' = triangle, 'c' = circle, 'a' = algorithm
+  const modePart = state.mode === 'circle' ? 'c' : state.mode === 'algorithm' ? 'a' : 't';
+
+  // algo (only appended when mode === 'algorithm'): 'n' = noise, 'w' = wave, 'm' = mandelbrot, 's' = spiral
+  const algoSuffix = state.mode === 'algorithm'
+    ? `-${{ noise: 'n', wave: 'w', mandelbrot: 'm', spiral: 's' }[state.algo] || 'n'}`
+    : '';
+
+  const seedPart = sanitizeSeedToken(state.seed);
+  return `${seedPart}-${themeIndex.toString(36)}-${state.complexity.toString(36)}-${aspectIndex.toString(36)}-${bgIdx.toString(36)}-${sigPart}-${modePart}${algoSuffix}`;
 }
 
 export function parseHash(hash) {
@@ -72,13 +116,13 @@ export function parseHash(hash) {
     const parts = hash.split('-');
     if (parts.length < 3) return false;
     
-    const newSeed = parseInt(parts[0], 36);
+    const newSeed = sanitizeSeedToken(parts[0]);
     const themeIndex = parseInt(parts[1], 36);
     const newComplexity = parseInt(parts[2], 36);
     const aspectIndex = parts.length >= 4 ? parseInt(parts[3], 36) : 0;
     const newBgIndex = parts.length >= 5 ? parseInt(parts[4], 36) : 0;
     
-    if (isNaN(newSeed) || isNaN(themeIndex) || isNaN(newComplexity)) return false;
+    if (!newSeed || isNaN(themeIndex) || isNaN(newComplexity)) return false;
     if (newComplexity < 1 || newComplexity > 5) return false;
     if (themeIndex < 0 || themeIndex >= window.THEME_LIST.length) return false;
     
@@ -107,9 +151,17 @@ export function parseHash(hash) {
     // Parse mode (7th part, optional)
     if (parts.length >= 7) {
       const modePart = parts[6];
-      state.mode = modePart === 'c' ? 'circle' : 'triangle';
+      state.mode = modePart === 'c' ? 'circle' : modePart === 'a' ? 'algorithm' : 'triangle';
     } else {
       state.mode = 'triangle'; // default for old hashes
+    }
+
+    // Parse algo (8th part, optional — only meaningful when mode === 'algorithm')
+    if (parts.length >= 8) {
+      const algoChar = parts[7];
+      state.algo = { n: 'noise', w: 'wave', m: 'mandelbrot', s: 'spiral' }[algoChar] || 'noise';
+    } else {
+      state.algo = 'noise';
     }
     
     return true;
@@ -281,4 +333,8 @@ export function getRandomFavorite() {
 
 export function clampInt(v, lo, hi) {
   return Math.max(lo, Math.min(hi, Math.floor(v)));
+}
+
+function sanitizeSeedToken(seedToken) {
+  return String(seedToken || '').trim().replace(/[^A-Za-z0-9]/g, '');
 }

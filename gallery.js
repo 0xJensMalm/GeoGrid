@@ -11,6 +11,7 @@ import {
   getRandomFavorite,
   parseHash,
   generateHash,
+  seedTokenToRandomValue,
   recalcGridDims,
   syncHashToUrl,
 } from './state.js';
@@ -188,7 +189,7 @@ function renderPreviews() {
     
     // Parse the hash to get theme and bg
     const parts = fav.hash.split('-');
-    const seed = parseInt(parts[0], 36);
+    const seed = seedTokenToRandomValue(parts[0]);
     const themeIndex = parseInt(parts[1], 36);
     const complexity = parseInt(parts[2], 36);
     const bgIndex = parts.length >= 5 ? parseInt(parts[4], 36) : 0;
